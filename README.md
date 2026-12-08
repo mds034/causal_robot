@@ -148,6 +148,106 @@ return the experiment recorded next to the replayed one. `--once` plays the runs
 replay whose return differs. `--snapshots DIR` saves PNGs at the start, shove and end of each run. Trained
 agents are cached in `.cache/`, so replaying does not retrain.
 
+## Panda arm experiments (comparison with Bajcsy et al., CoRL 2017)
+
+The same replay-buffer idea on a Franka Panda carrying a cup, set up to compare with
+[Learning Robot Objectives from Physical Human Interaction](https://proceedings.mlr.press/v78/bajcsy17a/bajcsy17a.pdf).
+Everything for it is in `panda arm/` (code, tests, results and the pybullet build script); it reuses `agents.py`
+from the repo root.
+
+- **`armgrid.py`**: the paper's three tasks on a grid of end-effector waypoints (x along the table, y across, z up,
+  cup tilt): **cup** (keep the cup upright, with a low shelf that only a tilted cup fits under), **table** (keep it
+  low, starting from a cabinet with a box in the way), **laptop** (keep away from a laptop; the feature is a graded
+  distance). The hidden `care` (p = 0.2) plays the role of `hurry`: when the human doesn't care, the short route is
+  optimal; when they do, each step pays `weight * phi(s)` extra and a detour is optimal. The expected-return route
+  is the short one, so the robot starts out wrong, as in the paper.
+- **`arm_human.py`**: when it cares and the robot is doing something wrong (phi > 0 and its next move is not
+  optimal), the human nudges the arm one cell along an optimal move, after a 0–1 step delay. It repeats this up to 10
+  times per episode.
+- **`bajcsy.py`**: their method on the grid. It knows the features (path length and phi). A push deforms the current
+  plan, `xi_H = xi_R + mu A^-1 U_H` (A = acceleration norm), and the weights are updated with
+  `theta += alpha (Phi(xi_H) - Phi(xi_R))` (in cost form), then the robot replans.
+- **`agents.py`** now works with any action set. In the arm tasks the Q-learning baseline ignores pushes and goes
+  back to its route, which plays the part of the paper's impedance condition.
+- **`panda_sim.py`**: maps waypoints to Panda poses in PyBullet (panda-gym). Every waypoint in all three tasks is
+  reachable with inverse kinematics (<= 0.1 mm). It can replay any logged run as a GIF.
+
+```bash
+uv sync --group sim     # macOS arm64: first run "panda arm/scripts/build_pybullet_wheel.sh"
+uv run python "panda arm/arm_experiment.py" --seed 0 1 2 3 --alpha 0.1 0.3 1.0
+uv run python "panda arm/arm_experiment.py" --seed 0 1 2 3 --episodes 300 1000 3000 10000 --alpha 1.0   # buffer-size sweep
+uv run python "panda arm/plot_arm.py"         # panda arm/results/figures/
+uv run python "panda arm/panda_sim.py" --check
+uv run python "panda arm/panda_sim.py" --replay "panda arm/results/laptop_seed0_q30000_human50/runs.csv" 155
+```
+
+### Results
+
+30000 training episodes, 4 seeds, 50 episodes with the human per agent and regime. All agents are optimal when the
+human doesn't care (no pushes, zero regret). The table shows the care regime, averaged over seeds. Effort is cells
+pushed. Feature cost is the paper's `|Phi_task(executed) - Phi_task(desired)|`. "Adapted" means the robot's own
+moves after the last push were all optimal.
+
+| task | agent | effort | regret | feature cost | adapted |
+|---|---|---:|---:|---:|---:|
+| cup | q-learning | 1.86 | 12.44 | 7.36 | 0.00 |
+| cup | memory | 1.00 | 1.04 | 0.52 | 1.00 |
+| cup | bajcsy α=0.1 | 1.49 | 6.99 | 4.04 | 0.48 |
+| cup | bajcsy α=0.3 | 1.00 | 1.06 | 0.53 | 1.00 |
+| cup | bajcsy α=1 | 1.00 | 0.92 | 0.46 | 1.00 |
+| table | q-learning | 3.02 | 8.31 | 16.53 | 0.00 |
+| table | memory | 1.00 | 0.45 | 0.89 | 1.00 |
+| table | bajcsy α=0.1–1 | 1.00 | 0.42–0.46 | 0.84–0.91 | 1.00 |
+| laptop | q-learning | 3.00 | 5.43 | 1.81 | 1.00 |
+| laptop | memory | 1.00 | 3.57 | 1.19 | 1.00 |
+| laptop | bajcsy α=0.1 | 3.00 | 5.17 | 1.72 | 1.00 |
+| laptop | bajcsy α=0.3 | 2.00 | 4.67 | 1.56 | 1.00 |
+| laptop | bajcsy α=1 | 1.00 | 3.61 | 1.20 | 1.00 |
+
+- In every task, one push is enough for the memory agent: it switches to the buffer group the push agrees with. This
+  matches the best Bajcsy learning rate, and Bajcsy's method is sensitive to α: α=0.1 is about as bad as ignoring
+  pushes in the cup and laptop tasks.
+- Bajcsy's method is *given* the right features. The memory agent is never told the features, the hidden variable or
+  how many groups there are; it gets the same result from its own training experience.
+- The baseline reproduces the paper's impedance finding: the human has to keep pushing (2–3× the effort), and in the
+  cup and table tasks it still ends on the wrong route.
+- In the laptop task the baseline does end on the right route, because on a grid a sideways detour costs nothing
+  once the robot has been pushed out. Its cost shows up as effort (3 pushes), not as a wrong route.
+- Replay buffer: the informative episodes (those that entered a state with phi > 0) were grouped with purity 1.0 on
+  every task and seed except laptop seed 1 (0.983). Laptop seeds 1 and 3 split the not-care experience into 2
+  groups (3 in total), which did not hurt matching. From 1000 episodes up, the memory agent adapts in every case.
+  At 300 it fails the cup task entirely and the laptop task in 11% of episodes.
+
+### Which feature does the human care about? (`--task which`)
+
+`care` in the three tasks above is our own construct; the Bajcsy paper never varies whether the human cares. The
+`which` task replaces it with a hidden variable from the literature: which of the candidate features the
+human's correction is about (Bajcsy, Losey, O'Malley & Dragan, HRI 2018), treated as a discrete human type that
+can be learned from past interactions (Nikolaidis et al., HRI 2015). One scene (`whichgrid.py`) has a shelf, a
+box and a laptop in a row; each episode the human cares about exactly one of tilt, height or laptop distance
+(uniform). Averaged over the three, the straight route is optimal, so a robot that learned without the human
+starts wrong whatever the human wants. Bajcsy's agent learns four weights (length + three features), with the
+2017 all-at-once update and a simplified version of the 2018 one-feature-at-a-time update (`bajcsy-1f`).
+
+```bash
+uv run python "panda arm/arm_experiment.py" --task which --seed 0 1 2 3 --alpha 0.1 0.3 1.0
+uv run python "panda arm/plot_arm.py"   # adds results/figures/which.png
+```
+
+Results (30000 training episodes, 4 seeds, 50 human episodes per preference):
+
+- **The buffer recovers the hidden preference.** Seeds 1–3 formed exactly three groups, one per preference,
+  each with purity 1.0. Seed 0 split laptop episodes over two groups (also pure).
+- **Tilt and height don't separate the agents.** Every agent, including the Q-learning baseline that ignores
+  pushes, needs one push. Once the cup is pushed upright (or down), going around the obstacle is cheaper than
+  undoing the push, so the push alone settles the route.
+- **Laptop is where learning which feature matters.** The memory agent needs 1 push (regret 0.56); the
+  baseline needs 3 (regret 1.32). Bajcsy all-at-once needs 2.9 / 2.2 / 1.0 pushes at α = 0.1 / 0.3 / 1.0, with
+  regret 2.17 / 1.99 / 1.28. One-feature-at-a-time needs 2.9 / 2.8 / 2.0 pushes, with regret 2.20 / 2.29 / 1.79.
+  In this scene picking a single feature did not help Bajcsy's agent.
+- One-feature-at-a-time at α = 0.1 does worst on tilt (regret 2.8), because one small update is not enough to
+  keep the cup upright.
+
 ## Known limitations
 
 - **Grouping assumes deterministic rewards:** two episodes disagree if they paid different rewards for the

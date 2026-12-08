@@ -1,0 +1,100 @@
+{
+  "task": "which",
+  "seed": 2,
+  "q_episodes": 30000,
+  "human_episodes": 50,
+  "bajcsy_alphas": [
+    0.1,
+    0.3,
+    1.0
+  ],
+  "hidden": "pref",
+  "prefs": [
+    "cup",
+    "table",
+    "laptop"
+  ],
+  "p_pref": "uniform",
+  "weights": {
+    "cup": 1.75,
+    "table": 0.55,
+    "laptop": 1.8
+  },
+  "features": [
+    "cup tilt",
+    "height above table",
+    "laptop closeness"
+  ],
+  "grid": [
+    18,
+    7,
+    3
+  ],
+  "start": [
+    0,
+    3,
+    2,
+    1
+  ],
+  "goal": [
+    17,
+    3,
+    0,
+    0
+  ],
+  "max_shove": 4,
+  "max_steps": 100,
+  "human": {
+    "intervenes": "when care, phi(state) > 0 and the intended action is not optimal under the true objective",
+    "delay": "clip(round(Normal(0.5, 0.5)), 0, 1) robot steps",
+    "direction": "an optimal action under the true objective that zeroes phi soonest (random tie-break)",
+    "distance": "1 cell(s), fewer if phi reaches 0 sooner",
+    "max_shoves": 10
+  },
+  "groups": [
+    {
+      "group": 0,
+      "episodes": 9951,
+      "cup": 9951,
+      "table": 0,
+      "laptop": 0,
+      "majority": "cup",
+      "purity": 1.0,
+      "informative_cup": 9362,
+      "informative_table": 0,
+      "informative_laptop": 0,
+      "informative_purity": 1.0,
+      "distinct_transitions": 5032
+    },
+    {
+      "group": 1,
+      "episodes": 10140,
+      "cup": 0,
+      "table": 10140,
+      "laptop": 0,
+      "majority": "table",
+      "purity": 1.0,
+      "informative_cup": 0,
+      "informative_table": 10140,
+      "informative_laptop": 0,
+      "informative_purity": 1.0,
+      "distinct_transitions": 5032
+    },
+    {
+      "group": 2,
+      "episodes": 9909,
+      "cup": 0,
+      "table": 0,
+      "laptop": 9909,
+      "majority": "laptop",
+      "purity": 1.0,
+      "informative_cup": 0,
+      "informative_table": 0,
+      "informative_laptop": 9588,
+      "informative_purity": 1.0,
+      "distinct_transitions": 5028
+    }
+  ],
+  "git_commit": "2c4931b-dirty",
+  "ran_at": "2026-12-08T03:23:13+00:00"
+}

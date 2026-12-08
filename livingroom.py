@@ -30,6 +30,8 @@ class Obs(NamedTuple):
 
 
 class LivingRoom:
+    actions = tuple(Action)
+
     def __init__(
         self,
         size: int = 20,

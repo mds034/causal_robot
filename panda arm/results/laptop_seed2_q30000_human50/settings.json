@@ -1,0 +1,66 @@
+{
+  "task": "laptop",
+  "seed": 2,
+  "q_episodes": 30000,
+  "human_episodes": 50,
+  "bajcsy_alphas": [
+    0.1,
+    0.3,
+    1.0
+  ],
+  "p_care": 0.2,
+  "care_weight": 3.0,
+  "feature": "laptop closeness",
+  "grid": [
+    12,
+    7,
+    3
+  ],
+  "start": [
+    0,
+    3,
+    0,
+    0
+  ],
+  "goal": [
+    11,
+    3,
+    0,
+    0
+  ],
+  "max_shove": 4,
+  "max_steps": 100,
+  "human": {
+    "intervenes": "when care, phi(state) > 0 and the intended action is not optimal under the true objective",
+    "delay": "clip(round(Normal(0.5, 0.5)), 0, 1) robot steps",
+    "direction": "an optimal action under the true objective that zeroes phi soonest (random tie-break)",
+    "distance": "1 cell(s), fewer if phi reaches 0 sooner",
+    "max_shoves": 10
+  },
+  "groups": [
+    {
+      "group": 0,
+      "episodes": 24127,
+      "care": 117,
+      "not_care": 24010,
+      "purity": 0.9951506610850914,
+      "informative_care": 0,
+      "informative_not_care": 23566,
+      "informative_purity": 1.0,
+      "distinct_transitions": 1506
+    },
+    {
+      "group": 1,
+      "episodes": 5873,
+      "care": 5873,
+      "not_care": 0,
+      "purity": 1.0,
+      "informative_care": 5873,
+      "informative_not_care": 0,
+      "informative_purity": 1.0,
+      "distinct_transitions": 1506
+    }
+  ],
+  "git_commit": "2c4931b-dirty",
+  "ran_at": "2026-12-07T09:49:01+00:00"
+}

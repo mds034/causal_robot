@@ -1,0 +1,5 @@
+group,episodes,cup,table,laptop,majority,purity,informative_cup,informative_table,informative_laptop,informative_purity,distinct_transitions
+0,9888,0,9888,0,table,1.0,0,9888,0,1.0,5030
+1,7035,1,0,7034,laptop,0.9998578535891969,0,0,6748,1.0,4373
+2,10026,10026,0,0,cup,1.0,9076,0,0,1.0,5031
+3,3051,0,0,3051,laptop,1.0,0,0,3051,1.0,4896

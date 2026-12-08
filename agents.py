@@ -9,17 +9,22 @@ it), and after training replay that experience through the same Q-learning updat
   different rewards for the same cell go into different groups; the agent is never told why, or how many
   groups to expect. It replays each group separately, giving one Q-function per group. Without a correction it
   acts exactly like the baseline. After a human shove it follows the group whose greedy moves agree with it.
+
+The agents work with any environment that offers the LivingRoom interface: `actions` (every action),
+`reset()`, `step(a)`, `observe()` (with `.pos` and `.goal`), `accrued`, `pos`, `max_steps` and
+`move(pos, a)` (the next state, or None). `armgrid.ArmGrid` is the other one.
 """
 from __future__ import annotations
 
 import random
 from collections import Counter, defaultdict
-from typing import Optional
+from typing import Hashable, Optional, Sequence
 
 from livingroom import MOVES, Action, LivingRoom, Obs, Pos, Trajectory
 
-Transition = tuple[Pos, Action, float, Pos]  # (s, a, r, s')
-Values = dict[tuple[Pos, Action], float]
+State = Hashable  # a cell in LivingRoom; (x, y, z, tilt) in ArmGrid
+Transition = tuple[State, Action, float, State]  # (s, a, r, s')
+Values = dict[tuple[State, Action], float]
 
 
 def replay_values(experience: Counter[Transition], alpha: float, goal: Pos, tol: float = 1e-6,
@@ -58,13 +63,17 @@ def replay_values(experience: Counter[Transition], alpha: float, goal: Pos, tol:
     return q
 
 
-def greedy_actions(values: Values, pos: Pos) -> list[Action]:
+TIE_TOL = 1e-3  # values closer than this are ties: replay_values only settles to about 1e-6 per sweep, so truly
+# tied moves (e.g. detouring left or right of the laptop) can differ by far more than float rounding
+
+
+def greedy_actions(values: Values, pos: State, actions: Sequence = tuple(Action), tol: float = TIE_TOL) -> list:
     # every best action at `pos` under `values` (empty if there is no experience of acting there)
-    seen = [a for a in Action if (pos, a) in values]
+    seen = [a for a in actions if (pos, a) in values]
     if not seen:
         return []
     best = max(values[pos, a] for a in seen)
-    return [a for a in seen if values[pos, a] >= best - 1e-9]
+    return [a for a in seen if values[pos, a] >= best - tol]
 
 
 class QLearningAgent:
@@ -73,6 +82,7 @@ class QLearningAgent:
     def __init__(self, env: LivingRoom, alpha: float = 0.1, epsilon: float = 0.1, seed: int = 0):
         self.env = env
         self.alpha, self.epsilon = alpha, epsilon
+        self.actions = tuple(env.actions)
         self.rng = random.Random(seed)
         self.q: dict[tuple[Obs, Action], float] = {}  # online values; optimistic 0 init: every true value is negative
         self.experience: Counter[Transition] = Counter()  # every transition seen in training, with its count
@@ -85,14 +95,14 @@ class QLearningAgent:
             obs, done = env.observe(), False
             states, actions, rewards = [obs.pos], [], []
             while not done:
-                a = self.rng.choice(list(Action)) if self.rng.random() < self.epsilon else self.act(obs)
+                a = self.rng.choice(self.actions) if self.rng.random() < self.epsilon else self.act(obs)
                 _, reward, done, _ = env.step(a)
                 nxt = env.observe()
-                target = reward + (0.0 if nxt.pos == nxt.goal else max(self.value(nxt, b) for b in Action))
+                target = reward + (0.0 if nxt.pos == nxt.goal else max(self.value(nxt, b) for b in self.actions))
                 self.q[obs, a] = self.value(obs, a) + self.alpha * (target - self.value(obs, a))
                 obs = nxt
                 states.append(obs.pos)
-                actions.append(Action(a))
+                actions.append(a)
                 rewards.append(reward)
             self.remember(Trajectory(tuple(states), tuple(actions), env.accrued, tuple(rewards)))
         self.replay()
@@ -112,10 +122,10 @@ class QLearningAgent:
     def act(self, obs: Obs) -> Action:
         # during training (no replayed values yet) the online Q-table; afterwards the replayed values, which in
         # this room are keyed by position since position determines the rest of the observation
-        best = greedy_actions(self.values, obs.pos)
+        best = greedy_actions(self.values, obs.pos, self.actions)
         if best:
             return best[0]
-        return max(Action, key=lambda a: self.value(obs, a))
+        return max(self.actions, key=lambda a: self.value(obs, a))
 
     def observe_correction(self, origin: Pos, direction: Action, distance: int, dest: Pos) -> None:
         pass  # a standard RL policy has nothing to update from a single deployment-time correction
@@ -127,8 +137,9 @@ class QLearningAgent:
 class Group:
     """Training episodes that never paid different rewards for the same cell, and their experience."""
 
-    def __init__(self):
-        self.rewards: dict[Pos, float] = {}  # reward paid for entering each cell, in every episode of the group
+    def __init__(self, actions: Sequence = tuple(Action)):
+        self.actions = tuple(actions)
+        self.rewards: dict[State, float] = {}  # reward paid for entering each cell, in every episode of the group
         self.transitions: Counter[Transition] = Counter()
         self.episodes = 0
         self.q: Values = {}  # from replaying `transitions`; defined only where the group has experience
@@ -145,8 +156,8 @@ class Group:
         self.transitions.update(transitions)
         self.episodes += 1
 
-    def greedy(self, pos: Pos) -> list[Action]:
-        return greedy_actions(self.q, pos)
+    def greedy(self, pos: State) -> list:
+        return greedy_actions(self.q, pos, self.actions)
 
 
 class MemoryAgent(QLearningAgent):
@@ -168,6 +179,7 @@ class MemoryAgent(QLearningAgent):
         self.episode_groups: list[int] = []  # the group each training episode joined, in order
         self.chosen: Optional[int] = None  # the group followed after a correction
         self.last_choice = ''  # how the last correction was handled: 'filter' or 'no-match'
+        self.shoves: list[list[tuple[State, Action]]] = []  # this episode's corrections, as pushed (state, action)
 
     def train(self, episodes: int) -> None:
         super().train(episodes)
@@ -182,7 +194,7 @@ class MemoryAgent(QLearningAgent):
         if fits:
             k = max(fits, key=lambda i: scores[i])
         else:
-            self.groups.append(Group())
+            self.groups.append(Group(self.actions))
             k = len(self.groups) - 1
         self.groups[k].add(rewards, transitions)
         self.episode_groups.append(k)
@@ -210,6 +222,7 @@ class MemoryAgent(QLearningAgent):
 
     def reset(self) -> None:
         self.chosen = None
+        self.shoves = []
 
     def act(self, obs: Obs) -> Action:
         if self.chosen is not None:
@@ -218,15 +231,30 @@ class MemoryAgent(QLearningAgent):
                 return best[0]
         return super().act(obs)
 
-    def consistent_groups(self, origin: Pos, direction: Action, dest: Pos) -> list[int]:
-        # groups for which every (cell, direction) pair of the shove is a greedy action
-        pushed = segment_states(origin, direction, dest)[:-1]
-        return [i for i, g in enumerate(self.groups) if all(direction in g.greedy(cell) for cell in pushed)]
+    def pushed_pairs(self, origin: State, direction: Action, dest: State) -> list[tuple[State, Action]]:
+        # the (state, action) pairs a shove forced, from `origin` until `dest`
+        pairs, pos = [], origin
+        while pos != dest and len(pairs) <= self.env.max_steps:
+            pairs.append((pos, direction))
+            pos = self.env.move(pos, direction)
+            if pos is None:
+                raise ValueError(f'shove {direction!r} from {origin} never reaches {dest}')
+        return pairs
 
-    def observe_correction(self, origin: Pos, direction: Action, distance: int, dest: Pos) -> None:
-        matches = self.consistent_groups(origin, direction, dest)
+    def consistent_groups(self, origin: State, direction: Action, dest: State) -> list[int]:
+        # groups for which every (cell, direction) pair of the shove is a greedy action
+        return self.groups_agreeing([self.pushed_pairs(origin, direction, dest)])
+
+    def groups_agreeing(self, shoves: list[list[tuple[State, Action]]]) -> list[int]:
+        return [i for i, g in enumerate(self.groups) if all(a in g.greedy(s) for shove in shoves for s, a in shove)]
+
+    def observe_correction(self, origin: State, direction: Action, distance: int, dest: State) -> None:
+        # Every shove of this episode is evidence: follow the group that agrees with all of them. If none does,
+        # fall back to the groups agreeing with this shove alone; if none does either, keep the current choice
+        # (None before any match, i.e. act like the baseline). With one shove per episode this is just the filter.
+        self.shoves.append(self.pushed_pairs(origin, direction, dest))
+        matches = self.groups_agreeing(self.shoves) or self.groups_agreeing(self.shoves[-1:])
         if not matches:
-            self.chosen = None  # no past experience agrees with the shove: act like the baseline
             self.last_choice = 'no-match'
             return
         self.chosen = max(matches, key=lambda i: self.groups[i].episodes)

@@ -7,10 +7,16 @@ dependencies = []
 
 [dependency-groups]
 dev = ["pytest>=8"]
+sim = [
+    "panda-gym>=3.0.7",
+    "numpy>=1.26",
+    "matplotlib>=3.10.9",
+]  # Panda arm in PyBullet; see "panda arm/scripts/build_pybullet_wheel.sh" on macOS arm64
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
-testpaths = ["tests"]
+pythonpath = [".", "panda arm"]
+testpaths = ["tests", "panda arm/tests"]
 
 [tool.uv]
 package = false
+find-links = ["panda arm/wheels"]

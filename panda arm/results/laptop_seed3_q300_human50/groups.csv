@@ -1,0 +1,4 @@
+group,episodes,care,not_care,purity,informative_care,informative_not_care,informative_purity,distinct_transitions
+0,42,1,41,0.9761904761904762,1,41,0.9761904761904762,898
+1,52,52,0,1.0,52,0,1.0,1357
+2,206,0,206,1.0,0,206,1.0,1505

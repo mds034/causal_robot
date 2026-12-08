@@ -1,0 +1,64 @@
+{
+  "task": "cup",
+  "seed": 3,
+  "q_episodes": 10000,
+  "human_episodes": 50,
+  "bajcsy_alphas": [
+    1.0
+  ],
+  "p_care": 0.2,
+  "care_weight": 2.0,
+  "feature": "cup tilt",
+  "grid": [
+    12,
+    7,
+    2
+  ],
+  "start": [
+    0,
+    3,
+    0,
+    1
+  ],
+  "goal": [
+    11,
+    3,
+    0,
+    0
+  ],
+  "max_shove": 4,
+  "max_steps": 100,
+  "human": {
+    "intervenes": "when care, phi(state) > 0 and the intended action is not optimal under the true objective",
+    "delay": "clip(round(Normal(0.5, 0.5)), 0, 1) robot steps",
+    "direction": "an optimal action under the true objective that zeroes phi soonest (random tie-break)",
+    "distance": "1 cell(s), fewer if phi reaches 0 sooner",
+    "max_shoves": 10
+  },
+  "groups": [
+    {
+      "group": 0,
+      "episodes": 8096,
+      "care": 20,
+      "not_care": 8076,
+      "purity": 0.9975296442687747,
+      "informative_care": 0,
+      "informative_not_care": 7967,
+      "informative_purity": 1.0,
+      "distinct_transitions": 2360
+    },
+    {
+      "group": 1,
+      "episodes": 1904,
+      "care": 1904,
+      "not_care": 0,
+      "purity": 1.0,
+      "informative_care": 1904,
+      "informative_not_care": 0,
+      "informative_purity": 1.0,
+      "distinct_transitions": 2359
+    }
+  ],
+  "git_commit": "2c4931b-dirty",
+  "ran_at": "2026-12-07T09:56:25+00:00"
+}
