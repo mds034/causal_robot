@@ -3,7 +3,7 @@ name = "causal-robot"
 version = "0.1.0"
 description = "Robots that remember every possibly-optimal trajectory so one human correction can reveal the latent state"
 requires-python = ">=3.10,<3.13"
-dependencies = []
+dependencies = ["highway-env>=1.12", "stable-baselines3>=2.3"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
